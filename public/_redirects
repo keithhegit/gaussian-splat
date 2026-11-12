@@ -1,0 +1,9 @@
+﻿# Cloudflare Pages redirects / rewrites (copied to dist/ by Vite from public/).
+#
+# /m serves the mobile viewer (200 = rewrite, the URL stays /m).
+# NOTE: the page uses relative asset URLs (base: './'), so it must be served from a path WITHOUT a
+# trailing slash. Trailing-slash variants are therefore redirected, not rewritten.
+# /mobile (no slash) and /mobile.html are already served natively by Pages (clean URLs).
+/m        /mobile.html  200
+/m/       /m            301
+/mobile/  /mobile       301

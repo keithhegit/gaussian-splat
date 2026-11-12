@@ -8,6 +8,37 @@
     <style>
       body { margin: 0; overflow: hidden; }
       canvas { display: block; }
+
+      /* Link to the mobile 3D viewer (mobile.html). Kept here so portal styles in src/main.ts stay untouched.
+         Sits just under the title row (right-aligned) so it never overlaps the centred "WebXR Portal" title or
+         the logo, and does not take any layout space from the carousel. The ::before pseudo-element enlarges
+         the tap target to >= 44px without growing the visible pill. */
+      .ui-mobile-link {
+        position: absolute;
+        right: 14px;
+        top: calc(100% - 6px);
+        z-index: 5;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 999px;
+        color: #161616;
+        background: #EEDC9A;
+        font: 800 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        letter-spacing: 0.2px;
+        text-decoration: none;
+        white-space: nowrap;
+        box-shadow: 0 6px 16px rgba(0,0,0,0.45);
+        -webkit-tap-highlight-color: transparent;
+      }
+      .ui-mobile-link::before {
+        content: "";
+        position: absolute;
+        inset: -12px -8px;
+      }
+      .ui-mobile-link:active { filter: brightness(0.94); }
     </style>
   </head>
   <body>
@@ -24,6 +55,7 @@
                     decoding="async"
                 />
                 <div class="ui-title">WebXR Portal</div>
+                <a class="ui-mobile-link" id="mobile-link" href="./mobile.html">手机预览 Mobile</a>
             </div>
 
             <div class="ui-carousel" id="scene-carousel" aria-label="Scene selection carousel">
@@ -186,6 +218,27 @@
                         </div>
                     </div>
                 </div>
+
+                <!-- No thumbnail on R2 for this scene: --scene-bg is omitted so the CSS default background is used. -->
+                <div
+                    class="scene-card"
+                    data-scene="ancient_town"
+                    style="--hue: 45deg;"
+                >
+                    <div class="scene-card__content">
+                        <div class="scene-card__tags">
+                            <span class="tag">History</span>
+                            <span class="tag">Town</span>
+                            <span class="tag">Calm</span>
+                        </div>
+                        <div class="scene-card__title">Ancient Town</div>
+                        <div class="scene-card__desc">An old town street with weathered textures. Good for slow, close-up exploration.</div>
+                        <div class="scene-card__actions">
+                            <button class="scene-action" data-scene="ancient_town" data-action="stroll" type="button">Stroll</button>
+                            <button class="scene-action" data-scene="ancient_town" data-action="explore" type="button">Explore</button>
+                        </div>
+                    </div>
+                </div>
             </div>
         </div>
 
@@ -221,6 +274,7 @@
                     <option value="throne">Throne</option>
                     <option value="wedding">Wedding</option>
                     <option value="xmas_tree">Xmas Tree</option>
+                    <option value="ancient_town">Ancient Town</option>
                 </select>
             </div>
         </div>

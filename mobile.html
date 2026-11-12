@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0b10" />
+    <title>高斯泼溅 手机预览 · Gaussian Splat Mobile</title>
+  </head>
+  <body data-state="list" data-xr="none">
+    <div id="mobile-app">
+      <!-- Screen 1: catalog -->
+      <section id="list-screen" aria-label="场景列表">
+        <header class="list-header">
+          <div>
+            <h1 class="list-title">手机预览 <span class="list-title__en">Mobile</span></h1>
+            <p class="list-sub">选择一个场景，单指旋转、双指缩放 / 平移。</p>
+          </div>
+          <a class="portal-link" href="./index.html">AR 传送门 Portal</a>
+        </header>
+        <ul id="scene-list" class="scene-list" data-testid="scene-list"></ul>
+        <p id="list-error" class="list-error" data-testid="list-error" hidden></p>
+      </section>
+
+      <!-- Screen 2: viewer -->
+      <section id="viewer-screen" data-testid="viewer-screen" aria-label="3D 查看器" hidden>
+        <div id="viewer-host" class="viewer-host"></div>
+
+        <div id="hud" class="hud" hidden>
+          <div class="hud-top">
+            <button id="btn-back" class="hud-btn" type="button" aria-label="返回列表">‹ 返回</button>
+            <div id="hud-title" class="hud-title"></div>
+            <div class="hud-tools">
+              <button id="btn-flip" class="hud-btn" type="button" aria-label="上下翻转">翻转</button>
+              <button id="btn-reset" class="hud-btn" type="button" aria-label="重置视角">重置</button>
+            </div>
+          </div>
+          <div class="hud-bottom">
+            <div id="xr-note" class="xr-note" data-testid="xr-note" hidden></div>
+            <div id="xr-error" class="xr-error" data-testid="xr-error" role="alert" hidden></div>
+            <div id="xr-bar" class="xr-bar" hidden>
+              <button id="btn-vr" class="xr-btn" data-testid="btn-vr" type="button" hidden>进入 VR</button>
+              <button id="btn-ar" class="xr-btn" data-testid="btn-ar" type="button" hidden>进入 AR</button>
+            </div>
+            <div class="hint">单指旋转 · 双指缩放 / 平移</div>
+          </div>
+        </div>
+
+        <div id="loading-panel" class="panel" data-testid="loading-panel" role="status" aria-live="polite" hidden>
+          <div class="panel-card">
+            <div id="loading-title" class="panel-title">正在加载…</div>
+            <div id="loading-file" class="panel-file" data-testid="loading-file"></div>
+            <div id="loading-size" class="panel-file" data-testid="loading-size"></div>
+            <div
+              id="progress"
+              class="progress"
+              data-testid="progress"
+              role="progressbar"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="0"
+            >
+              <div id="progress-fill" class="progress-fill"></div>
+            </div>
+            <div id="loading-detail" class="panel-detail" data-testid="loading-detail"></div>
+            <button id="btn-cancel" class="panel-btn panel-btn--ghost" type="button">取消并返回</button>
+          </div>
+        </div>
+
+        <div id="error-panel" class="panel" data-testid="load-error" role="alert" hidden>
+          <div class="panel-card">
+            <div class="panel-title panel-title--error">加载失败</div>
+            <div id="error-file" class="panel-file"></div>
+            <div id="error-message" class="panel-detail panel-detail--error" data-testid="load-error-message"></div>
+            <div class="panel-actions">
+              <button id="btn-retry" class="panel-btn" type="button">重试</button>
+              <button id="btn-error-back" class="panel-btn panel-btn--ghost" type="button">返回列表</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- dom-overlay root for immersive-ar: transparent + click-through except the exit button -->
+      <div id="xr-overlay" class="xr-overlay">
+        <button id="btn-xr-exit" class="xr-exit" data-testid="btn-xr-exit" type="button" hidden>退出 Exit</button>
+      </div>
+    </div>
+    <script type="module" src="/src/mobile/main.ts"></script>
+  </body>
+</html>

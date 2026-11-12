@@ -6,9 +6,15 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gen:fixture": "node scripts/gen-fixture-ply.mjs",
+    "gen:scenes": "node scripts/gen-scenes-json.mjs",
+    "test:unit": "playwright test -c playwright.unit.config.ts",
+    "test:e2e": "playwright test",
+    "test": "npm run test:unit && npm run test:e2e"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.0",
     "@vitejs/plugin-basic-ssl": "^1.0.1",
     "typescript": "^5.2.2",
     "vite": "^5.0.0"

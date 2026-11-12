@@ -23,6 +23,15 @@ export default defineConfig(({ command, mode }) => {
       https: true,
       host: true
     },
-    base: './' // Ensure relative paths for assets in Cloudflare Pages
+    base: './', // Ensure relative paths for assets in Cloudflare Pages
+    build: {
+      rollupOptions: {
+        // Multi-page: portal (index.html) + mobile 3D viewer (mobile.html)
+        input: {
+          main: 'index.html',
+          mobile: 'mobile.html'
+        }
+      }
+    }
   };
 });

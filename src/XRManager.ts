@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ARButton } from 'three/examples/jsm/webxr/ARButton.js';
 import { PortalSystem } from './PortalSystem';
+import { SCENE_URLS } from './scenes';
 
 export class XRManager {
     public scene: THREE.Scene;
@@ -19,17 +20,8 @@ export class XRManager {
     // private readonly isAndroid: boolean =
     //     typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
-    // Config for scenes
-    private readonly SCENES: Record<string, string> = {
-        cthulhu_hall: 'https://glb.keithhe.com/ar/spz/cthulhu_hall.spz',
-        planet: 'https://glb.keithhe.com/ar/spz/planet.spz',
-        'color-trees': 'https://glb.keithhe.com/ar/spz/color-trees.spz',
-        'game-snow': 'https://glb.keithhe.com/ar/spz/game-snow.spz',
-        'sci-fi-pryamid': 'https://glb.keithhe.com/ar/spz/sci-fi-pryamid.spz',
-        throne: 'https://glb.keithhe.com/ar/spz/throne.spz',
-        wedding: 'https://glb.keithhe.com/ar/spz/wedding.spz',
-        xmas_tree: 'https://glb.keithhe.com/ar/spz/xmas_tree.spz',
-    };
+    // Config for scenes: shared catalog (src/scenes.ts), also used by the mobile viewer.
+    private readonly SCENES: Readonly<Record<string, string>> = SCENE_URLS;
 
     constructor() {
         // 1. Setup Scene
@@ -320,7 +312,6 @@ export class XRManager {
     private async handleSceneChange(sceneKey: string) {
         console.log(`[XRManager] Switching to scene: ${sceneKey}`);
         
-        // @ts-ignore
         const url = this.SCENES[sceneKey];
         if (url) {
             await this.portalSystem.loadSplat(url);

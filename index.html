@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <link rel="icon" type="image/svg+xml" href="data:," />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>WebXR Gaussian Splat Portal</title>
     <style>
@@ -212,7 +212,8 @@
             </div>
              <!-- Scene selector available in AR too for switching -->
              <div id="ui-container">
-                <select id="scene-selector">
+                <button id="back-scenes" type="button">‹ 展厅</button>
+                <select id="scene-selector" aria-label="场景与格式">
                     <option value="cthulhu_hall">Cthulhu Hall</option>
                     <option value="planet">Planet</option>
                     <option value="color-trees">Color Trees</option>
@@ -222,6 +223,8 @@
                     <option value="wedding">Wedding</option>
                     <option value="xmas_tree">Xmas Tree</option>
                 </select>
+                <button id="turn" type="button">复位</button>
+                <button id="end-ar" type="button">退出 AR</button>
             </div>
         </div>
     </div>

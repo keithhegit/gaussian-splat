@@ -1,9 +1,9 @@
 import { XRManager } from './XRManager';
 import VConsole from 'vconsole';
+import { addExhibits } from './exhibits';
 
 // Initialize vConsole for mobile debugging
-const vConsole = new VConsole();
-console.log('vConsole initialized version:', vConsole.version);
+if (new URLSearchParams(location.search).get('debugPortal') === '1') new VConsole();
 console.log('[Build]', __BUILD_ID__);
 // @ts-ignore
 window.__buildId = __BUILD_ID__;
@@ -34,6 +34,7 @@ style.textContent = `
         flex-direction: column;
         align-items: stretch;
         padding: 18px 0 24px 0;
+        box-sizing: border-box;
         z-index: 3000;
     }
 
@@ -64,6 +65,7 @@ style.textContent = `
 
     .ui-carousel {
         flex: 1;
+        min-height: 0;
         display: flex;
         gap: 16px;
         overflow-x: auto;
@@ -73,12 +75,18 @@ style.textContent = `
         -webkit-overflow-scrolling: touch;
         scroll-behavior: smooth;
     }
-    .ui-carousel::-webkit-scrollbar { display: none; }
+    @media (pointer: coarse) {
+        .ui-carousel::-webkit-scrollbar { display: none; }
+    }
+    @media (pointer: fine) {
+        .ui-carousel { scrollbar-width: thin; scrollbar-color: #eedc9a #181818; }
+    }
 
     .scene-card {
         scroll-snap-align: center;
         flex: 0 0 85vw;
-        height: 80vh;
+        height: 100%;
+        box-sizing: border-box;
         border-radius: 28px;
         position: relative;
         overflow: hidden;
@@ -229,19 +237,75 @@ style.textContent = `
         margin-top: 6px;
     }
 
+    /* Keep actions above the bottom edge in short mobile viewports. */
+    @media (max-height: 510px) {
+        #scene-selection-screen { padding-block: 6px; }
+        .ui-carousel { padding-block: 6px; }
+        .scene-card__desc { display: none; }
+        .scene-card__content { padding: 12px 18px; }
+        .scene-card__title { font-size: 23px; }
+        .ui-title { font-size: 24px; }
+        .ui-logo { width: 30px; height: 30px; }
+        .scene-card__tags { margin-bottom: 3px; }
+    }
+
     /* AR UI */
     #ui-container {
         position: absolute;
-        top: 20px;
-        left: 20px;
         pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        z-index: 2010;
+        right: 16px;
+        top: max(16px, env(safe-area-inset-top));
+        left: 16px;
     }
-    #scene-selector {
-        padding: 10px;
-        font-size: 16px;
-        border-radius: 8px;
-        background: rgba(255, 255, 255, 0.9);
-        border: 1px solid #ccc;
+    #ui-container button, #scene-selector {
+        background: #181a1dea;
+        border: 1px solid #ffffff38;
+        border-radius: 14px;
+        font: 600 14px system-ui, sans-serif;
+        padding: 0 13px;
+        height: 44px;
+        color: #fff9e8;
+        max-width: 100%;
+        min-width: 0;
+        cursor: pointer;
+    }
+    #ui-container button { white-space: nowrap; flex-shrink: 0; }
+    #turn, #end-ar, .immersive #back-scenes { display: none; }
+    .immersive #end-ar { display: block; }
+    .preview:not(.immersive) #turn { display: block; }
+    .preview #start-prompt {
+        pointer-events: none;
+        align-items: flex-end;
+        background: none;
+        padding: 0 0 max(20px,env(safe-area-inset-bottom));
+        box-sizing: border-box;
+    }
+    .preview .prompt-card {
+        background: transparent;
+        border: 0;
+        padding: 0;
+        backdrop-filter: none;
+        width: min(250px, 72vw);
+        pointer-events: auto;
+        text-align: center;
+    }
+    .preview .prompt-card__title, .preview .prompt-card__desc { display: none; }
+    .preview .prompt-card__error { background: #111e; border-radius: 10px; padding: 10px; }
+    .preview canvas { touch-action: none; cursor: grab; }
+    .preview canvas:active { cursor: grabbing; }
+    .scene-card[data-scene="suturwraith"]::before { background-color: #17181c; background-size: contain; background-repeat: no-repeat; }
+    .scene-card[data-scene="window-room"]::before, .scene-card[data-scene="suturwraith"]::before {
+        filter: none;
+        transform: none;
+    }
+    @media (max-width: 480px) {
+        #ui-container { gap: 5px; left: 9px; right: 9px; }
+        #ui-container button, #scene-selector { padding: 0 9px; font-size: 13px; }
+        #scene-selector { flex: 1; }
     }
     #start-prompt {
         position: absolute;
@@ -299,6 +363,7 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
+addExhibits();
 const carousel = document.getElementById('scene-carousel');
 if (carousel) {
     const cards = Array.from(carousel.querySelectorAll('.scene-card'));

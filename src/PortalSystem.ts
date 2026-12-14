@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DropInViewer } from '@mkkellogg/gaussian-splats-3d';
+import { DropInViewer, SceneRevealMode } from '@mkkellogg/gaussian-splats-3d';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export class PortalSystem {
@@ -7,7 +7,12 @@ export class PortalSystem {
     private mask: THREE.Mesh;
     private frame: THREE.Object3D | null = null;
     private viewer: DropInViewer | null = null;
-    private splatMesh: THREE.Mesh | null = null;
+    private content: THREE.Object3D | null = null;
+    private kind?: 'room' | 'portrait';
+    private preview = false;
+    private readonly doorwayPlane = new THREE.Plane();
+    private readonly roomCut = { value: 30 };
+    private readonly clock = new THREE.Clock();
     private mixer: THREE.AnimationMixer | null = null;
     private storedAction: THREE.AnimationAction | null = null;
     
@@ -22,10 +27,6 @@ export class PortalSystem {
     private readonly urlParams: URLSearchParams | null =
         typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
 
-    // Baseline mode (Option 1):
-    // - Prioritize "always visible" splat like 88afca3
-    // - No hider walls, no stencil clipping, no inside/outside state machine
-    // - Keep door animation + scene switching UX
     // IMPORTANT: three.js Object3D.lookAt aligns the object's +Z toward the target.
     // With our `group.lookAt(camera)`, camera is on local +Z side (OUTSIDE).
     // Therefore, "inside" is local -Z, so we place the splat at negative Z behind the portal plane.
@@ -108,9 +109,6 @@ export class PortalSystem {
             });
         }
 
-        // Viewer (splat container) - we will load the splat via XRManager (scene selection)
-        this.createFreshViewer();
-
         // 3. Frame (The "Door") - Load GLB
         const gltfLoader = new GLTFLoader();
         gltfLoader.load(doorUrl, (gltf) => {
@@ -143,10 +141,11 @@ export class PortalSystem {
                  }
             });
             
-            // Put the visible door slightly toward the camera (portal plane is around z=0)
-            // After `lookAt(camera)`, camera is on local -Z side; so negative z is "toward camera".
+            // Keep the frame just behind the mask plane.
             this.frame.position.z = -0.02;
+            this.frame.visible = this.mask.visible;
             this.group.add(this.frame);
+            if (this.group.visible && this.frame.visible) this.playDoorAnimation();
         }, undefined, (error) => {
              console.warn("Failed to load door_frame.glb, falling back to wireframe", error);
              // Fallback to wireframe
@@ -155,22 +154,40 @@ export class PortalSystem {
              const frameMat = new THREE.MeshBasicMaterial({ color: 0xffff00, wireframe: true });
              this.frame = new THREE.Mesh(frameGeo, frameMat);
              this.frame.renderOrder = 2;
+             this.frame.visible = this.mask.visible;
              this.group.add(this.frame);
         });
     }
 
-    private createFreshViewer() {
-        if (this.viewer) this.group.remove(this.viewer);
+    private showFrame(visible: boolean) {
+        this.mask.visible = visible;
+        if (this.frame) this.frame.visible = visible;
+    }
 
-        this.viewer = new DropInViewer({
-            sharedMemoryForWorkers: false,
-        });
+    public setPreview(enabled: boolean) {
+        this.preview = enabled;
+        this.group.visible = enabled;
+        if (enabled) {
+            this.group.position.set(0, 0, 0);
+            this.group.quaternion.identity();
+        }
+        this.lastCameraLocalZ = null;
+        this.isInside = false;
+        this.showFrame(!enabled && this.kind !== 'portrait');
+        this.alignContent();
+    }
 
-        // Align to Y-up. (Old -90deg caused "ceiling view")
-        this.viewer.rotation.x = 0;
-        // Put the splat behind the door by default to avoid starting "inside" the splat
-        this.viewer.position.set(0, 0, this.viewerBehindDoorZ);
-        this.group.add(this.viewer);
+    private alignContent() {
+        if (!this.content) return;
+        const root = this.viewer ?? this.content;
+        if (this.kind === 'room') {
+            // The entry point is in the room, not at the centre of its exterior bounds.
+            root.position.set(0, 0, this.preview ? 0 : -1.53);
+        } else if (this.kind === 'portrait') {
+            // In AR the portrait stands on the hit plane, not inside a miniature doorway.
+            root.position.set(0, this.preview ? 0 : .86, 0);
+        }
+        this.setContentStencil(!this.preview && this.kind !== 'portrait' && !this.isInside);
     }
 
     public place(position: THREE.Vector3, camera: THREE.Camera) {
@@ -186,10 +203,10 @@ export class PortalSystem {
 
         // Placement always starts OUTSIDE.
         this.isInside = false;
-        if (this.splatMesh) this.setSplatStencil(true);
+        this.alignContent();
 
         // Play Door Animation if available
-        this.playDoorAnimation();
+        if (this.kind !== 'portrait') this.playDoorAnimation();
     }
 
     private playDoorAnimation() {
@@ -202,10 +219,10 @@ export class PortalSystem {
     public update(camera: THREE.Camera) {
         // Update Animation
         if (this.mixer) {
-            this.mixer.update(0.016); // Approximate delta time (60fps)
+            this.mixer.update(Math.min(this.clock.getDelta(), .1));
         }
 
-        if (!this.group.visible || !this.splatMesh) return;
+        if (this.preview || this.kind === 'portrait' || !this.group.visible || !this.content) return;
 
         // Ensure matrices are current before converting coordinates
         this.group.updateMatrixWorld(true);
@@ -225,7 +242,7 @@ export class PortalSystem {
         if (cameraLocal.z < this.insideThresholdZ) {
             if (!this.isInside) {
                 this.isInside = true;
-                this.setSplatStencil(false);
+                this.setContentStencil(false);
             }
             this.maybeDebugLog('inside');
             return;
@@ -235,51 +252,100 @@ export class PortalSystem {
         if (cameraLocal.z > this.outsideThresholdZ) {
             if (this.isInside) {
                 this.isInside = false;
-                this.setSplatStencil(true);
+                this.setContentStencil(true);
             }
             this.maybeDebugLog('outside');
         }
     }
     
-    public loadSplat(url: string): Promise<void> {
-        if (this.isLoading) {
-            console.warn('[PortalSystem] Load already in progress, ignoring request.');
-            return Promise.resolve();
-        }
-        this.isLoading = true;
-
-        console.log(`[PortalSystem] Loading Splat from: ${url}`);
-        
-        // Baseline approach: recreate viewer per scene switch to avoid internal state corruption.
-        this.createFreshViewer();
+    public async clear() {
         const viewer = this.viewer;
-        if (!viewer) {
-            this.isLoading = false;
-            return Promise.reject('Viewer not initialized');
+        const root = viewer ?? this.content;
+        this.content = null;
+        this.viewer = null;
+        if (!root) return;
+        this.group.remove(root);
+        if (viewer) {
+            await viewer.dispose();
+        } else {
+            const materials = new Set<THREE.Material>();
+            root.traverse(node => {
+                if (!(node instanceof THREE.Mesh)) return;
+                node.geometry.dispose();
+                for (const material of [node.material].flat()) materials.add(material);
+            });
+            materials.forEach(material => {
+                for (const v of Object.values(material)) if (v instanceof THREE.Texture) v.dispose();
+                material.dispose();
+            });
         }
-        
-        return viewer.addSplatScene(url, {
-            'showLoadingUI': false
-        }).then(() => {
-            this.isLoading = false;
-            console.log('[PortalSystem] Splat loaded');
-            this.splatMesh = viewer.splatMesh;
-            
-            if (this.splatMesh) {
-                this.splatMesh.frustumCulled = false;
-                // Keep same ordering as 88afca3: splat < door frame
-                this.splatMesh.renderOrder = 1;
-                // Start in OUTSIDE mode (clipped to the door opening)
-                this.isInside = false;
-                this.setSplatStencil(true);
-                // Gaussian splat bounds can finalize a tick later; fit multiple times.
-                this.applyDeferredFit(viewer, this.splatMesh);
+    }
+
+    public async load(url: string, kind?: 'room' | 'portrait') {
+        if (this.isLoading) throw new Error('场景正在加载');
+        this.isLoading = true;
+        try {
+            await this.clear();
+            this.kind = kind;
+            this.isInside = false;
+            if (url.endsWith('.glb')) {
+                const gltf = await new GLTFLoader().loadAsync(url);
+                this.content = gltf.scene;
+                this.group.add(this.content);
+                this.content.traverse(node => { node.renderOrder = 1; });
+            } else {
+                const viewer = new DropInViewer({
+                    sharedMemoryForWorkers: false,
+                    optimizeSplatData: !kind,
+                    sphericalHarmonicsDegree: kind === 'portrait' ? 1 : 0,
+                    sceneRevealMode: kind ? SceneRevealMode.Instant : SceneRevealMode.Default,
+                    halfPrecisionCovariancesOnGPU: kind === 'room',
+                });
+                this.viewer = viewer;
+                // Brush PLY: -Y up, metres and centre matched to the SPZ export.
+                const transform = url.endsWith('.ply') ? {
+                    rotation: [-.99992884, 0, 0, .01192936],
+                    scale: [.24, .24, .24],
+                    position: [-.0132, -.0144, 2.4672],
+                } : {};
+                await viewer.addSplatScene(url, { showLoadingUI: false, ...transform });
+                const splats = viewer.splatMesh;
+                if (!splats) throw new Error('模型未载入');
+                this.content = splats;
+                if (kind) this.clipScan(splats.material as THREE.ShaderMaterial, kind);
+                splats.frustumCulled = false;
+                splats.renderOrder = 1;
+                this.group.add(viewer);
+                if (!kind) this.applyDeferredFit(viewer, splats);
             }
-        }).catch(err => {
-            this.isLoading = false;
-            console.error('[PortalSystem] Failed to load splat:', err);
+            const reveal = !this.preview && kind !== 'portrait' && !this.mask.visible;
+            this.showFrame(!this.preview && kind !== 'portrait');
+            this.alignContent();
+            if (reveal && this.group.visible) this.playDoorAnimation();
+        } catch (err) {
+            await this.clear();
             throw err;
-        });
+        } finally {
+            this.isLoading = false;
+        }
+    }
+
+    // gaussian-splats-3d 0.4.7 supplies centre and covariance in scene-local metres.
+    private clipScan(material: THREE.ShaderMaterial, kind: 'room' | 'portrait') {
+        const marker = 'mat3 J;';
+        if (!material.vertexShader.includes(marker)) throw new Error('不兼容的高斯着色器');
+        material.uniforms.roomCut = this.roomCut;
+        // Brush training includes distant background splats and diffuse blobs
+        // over the face. Keep the original PLY intact; reject them only at draw time.
+        const reject = kind === 'room'
+            ? 'splatCenter.z > roomCut'
+            : 'any(greaterThan(abs(splatCenter), vec3(.792, .924, .504))) || Vrk[0][0] + Vrk[1][1] + Vrk[2][2] > .0064';
+        material.vertexShader = 'uniform float roomCut;\n' + material.vertexShader.replace(marker, `
+            if (${reject}) {
+                gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+                return;
+            }
+            mat3 J;`);
     }
 
     private applyDeferredFit(viewer: THREE.Object3D, splatRoot: THREE.Object3D) {
@@ -325,6 +391,7 @@ export class PortalSystem {
     }
 
     private fitSplatToPortal(viewer: THREE.Object3D, splatRoot: THREE.Object3D) {
+        if (viewer !== this.viewer) return;
         // IMPORTANT:
         // Some gaussian-splats-3d setups effectively ignore parent scale.
         // Apply transforms directly to the splat root for guaranteed effect.
@@ -384,12 +451,22 @@ export class PortalSystem {
         }
     }
 
-    private setSplatStencil(enable: boolean) {
-        if (!this.splatMesh) return;
+    private setContentStencil(enable: boolean) {
+        if (!this.content) return;
+        // The room extends *behind* the entrance too. Without this plane its
+        // piano is rendered between the observer and the doorway before entry.
+        if (this.kind === 'room') {
+            this.roomCut.value = enable ? 1.50 : 30;
+            this.group.updateMatrixWorld(true);
+            this.doorwayPlane.setComponents(0, 0, -1, -.03).applyMatrix4(this.group.matrixWorld);
+        }
         this.lastStencilEnabled = enable;
-        this.splatMesh.traverse((child: any) => {
+        this.content.traverse((child: any) => {
             if (!child?.isMesh || !child.material) return;
 
+            if (this.kind === 'room' && !this.viewer) {
+                child.material.clippingPlanes = enable ? [this.doorwayPlane] : null;
+            }
             // Three.js only applies stencil state when stencilWrite is enabled.
             // When enabled, we keep stencil values unchanged while testing for ref=1.
             child.material.stencilWrite = enable;
@@ -420,6 +497,10 @@ export class PortalSystem {
             context,
             isInside: this.isInside,
             cameraLocalZ: this.lastCameraLocalZ,
+            preview: this.preview,
+            subject: this.kind,
+            placed: this.group.visible && !this.preview,
+            points: this.viewer?.splatMesh?.getSplatCount(),
             thresholds: { outside: this.outsideThresholdZ, inside: this.insideThresholdZ },
             stencilEnabled: this.lastStencilEnabled,
             opening: {
@@ -440,12 +521,18 @@ export class PortalSystem {
 
     public debugDump() {
         const viewer = this.viewer;
-        const splatMesh = this.splatMesh;
-        const bounds = splatMesh ? new THREE.Box3().setFromObject(splatMesh) : null;
+        const splatMesh = this.content;
+        const bounds = viewer?.splatMesh
+            ? viewer.splatMesh.computeBoundingBox(true).applyMatrix4(viewer.splatMesh.matrixWorld)
+            : splatMesh ? new THREE.Box3().setFromObject(splatMesh) : null;
 
         return {
             isInside: this.isInside,
             cameraLocalZ: this.lastCameraLocalZ,
+            preview: this.preview,
+            subject: this.kind,
+            placed: this.group.visible && !this.preview,
+            points: this.viewer?.splatMesh?.getSplatCount(),
             thresholds: { outside: this.outsideThresholdZ, inside: this.insideThresholdZ },
             stencilEnabled: this.lastStencilEnabled,
             opening: {
@@ -470,6 +557,6 @@ export class PortalSystem {
     }
 
     public getSplatMesh() {
-        return this.splatMesh;
+        return this.content;
     }
 }

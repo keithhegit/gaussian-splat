@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { ARButton } from 'three/examples/jsm/webxr/ARButton.js';
+import { exhibits, findExhibit } from './exhibits';
+import { Preview } from './Preview';
 import { PortalSystem } from './PortalSystem';
 
 export class XRManager {
@@ -14,6 +15,8 @@ export class XRManager {
     private isStartingSession: boolean = false;
     
     private portalSystem: PortalSystem;
+    private preview: Preview;
+    private currentKey = '';
     private controller: THREE.XRTargetRaySpace;
     // (kept for future platform-specific UI, but unused right now)
     // private readonly isAndroid: boolean =
@@ -21,6 +24,7 @@ export class XRManager {
 
     // Config for scenes
     private readonly SCENES: Record<string, string> = {
+        ...Object.fromEntries(exhibits.flatMap(card => card.variants.map(v => [v.key, v.url]))),
         cthulhu_hall: 'https://glb.keithhe.com/ar/spz/cthulhu_hall.spz',
         planet: 'https://glb.keithhe.com/ar/spz/planet.spz',
         'color-trees': 'https://glb.keithhe.com/ar/spz/color-trees.spz',
@@ -43,11 +47,13 @@ export class XRManager {
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, stencil: true });
         this.renderer.setPixelRatio(window.devicePixelRatio);
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.localClippingEnabled = true;
         this.renderer.xr.enabled = true;
         // WebXR Viewer / iOS runtimes may not support `local-floor`. Use `local` to avoid session failure.
         // This matches the stable behavior we want (hit-test + portal placement) without requiring floor alignment.
         this.renderer.xr.setReferenceSpaceType('local');
         document.body.appendChild(this.renderer.domElement);
+        this.preview = new Preview(this.camera, this.renderer.domElement);
 
         // 4. Setup Lighting
         const light = new THREE.HemisphereLight(0xffffff, 0xbbbbff, 1);
@@ -85,18 +91,8 @@ export class XRManager {
         this.controller.addEventListener('select', this.onSelect.bind(this));
         this.scene.add(this.controller);
 
-        // 8. Setup AR Button with DOM Overlay (Hidden, driven by custom UI)
+        // One user gesture must start at most one session.
         const overlay = document.getElementById('overlay');
-        const arButton = ARButton.createButton(this.renderer, { 
-            requiredFeatures: ['hit-test'],
-            optionalFeatures: ['dom-overlay'],
-            domOverlay: { root: overlay! }
-        });
-        
-        // Hide default button
-        arButton.style.display = 'none';
-        document.body.appendChild(arButton);
-
         // Custom Start Logic
         const startPrompt = document.getElementById('start-prompt') as HTMLElement | null;
         const startButton = document.getElementById('start-ar') as HTMLButtonElement | null;
@@ -105,15 +101,26 @@ export class XRManager {
         // Keep UI in sync with XR session lifecycle.
         this.renderer.xr.addEventListener('sessionstart', () => {
             this.isStartingSession = false;
+            this.hasPlaced = false;
+            this.preview.show();
+            this.scene.background = null;
+            this.portalSystem.setPreview(false);
+            document.body.classList.add('immersive');
             if (startPrompt) startPrompt.style.display = 'none';
         });
         this.renderer.xr.addEventListener('sessionend', () => {
             this.isStartingSession = false;
+            this.hasPlaced = false;
+            this.hitTestSource = null;
+            this.hitTestSourceRequested = false;
+            document.body.classList.remove('immersive');
+            this.showPreview();
             if (startPrompt) startPrompt.style.display = 'flex';
         });
+        document.getElementById('end-ar')!.onclick = () => void this.renderer.xr.getSession()?.end();
 
         const handleShowStartError = (msg: string) => {
-            console.error('[XRManager] AR start failed:', msg);
+            console.warn('[XRManager] AR start failed:', msg);
             if (!startError) return;
             startError.style.display = 'block';
             startError.textContent = msg;
@@ -141,7 +148,7 @@ export class XRManager {
 
             if (!xr) {
                 handleShowStartError(
-                    'WebXR 不可用。\nAndroid: 请确认使用 HTTPS、Chrome 支持 WebXR，并安装 Google Play Services for AR。\niOS: 请使用 WebXR Viewer。'
+                    '当前浏览器未提供 WebXR，请在支持 AR 的手机浏览器中打开。'
                 );
                 return;
             }
@@ -192,17 +199,17 @@ export class XRManager {
                         // Retry with local reference space.
                         this.renderer.xr.setReferenceSpaceType('local');
                         await this.renderer.xr.setSession(session);
-                    } else if (!isAlreadyActive) {
+                    } else if (!this.renderer.xr.isPresenting) {
+                        await session.end().catch(() => {});
                         throw setErr;
                     }
-                    console.warn('[XRManager] setSession ignored (session already active):', setErr);
                 }
                 if (startPrompt) startPrompt.style.display = 'none';
                 return;
             } catch (err) {
                 const msg = err instanceof Error ? err.message : String(err);
-                console.error('[XRManager] requestSession failed:', err);
-                handleShowStartError(`无法启动 AR：${msg}`);
+                const unsupported = (err as Error)?.name === 'NotSupportedError';
+                handleShowStartError(unsupported ? '当前设备不支持 WebXR AR，请在支持 AR 的手机浏览器中打开。' : `无法启动 AR：${msg}`);
                 if (startPrompt) startPrompt.style.display = 'flex';
             } finally {
                 // sessionstart event will also clear this; keep it safe in failure paths.
@@ -225,7 +232,6 @@ export class XRManager {
         window.addEventListener('resize', this.onWindowResize.bind(this));
 
         // 10. UI Binding
-        this.setupUI();
         this.setupSceneSelection();
     }
 
@@ -238,8 +244,28 @@ export class XRManager {
         const arUi = document.getElementById('ar-ui');
         const sceneSelector = document.getElementById('scene-selector') as HTMLSelectElement;
 
+        let loading = false;
+        const back = () => {
+            if (loading || this.renderer.xr.isPresenting) return;
+            this.currentKey = '';
+            this.preview.show();
+            this.scene.background = null;
+            this.portalSystem.setPreview(false);
+            void this.portalSystem.clear();
+            document.body.classList.remove('preview');
+            if (arUi) arUi.style.display = 'none';
+            if (selectionScreen) selectionScreen.style.display = 'flex';
+            const address = new URL(window.location.href);
+            address.searchParams.delete('scene');
+            history.replaceState(null, '', address);
+        };
+        document.getElementById('back-scenes')!.onclick = back;
+        sceneSelector.onchange = () => void handlePickScene(sceneSelector.value);
         const handlePickScene = async (sceneKey: string) => {
-            if (!sceneKey) return;
+            if (loading || !Object.prototype.hasOwnProperty.call(this.SCENES, sceneKey)) return;
+            loading = true;
+            sceneSelector.disabled = true;
+            document.getElementById('start-error')!.style.display = 'none';
 
             // Show Loading
             if (selectionScreen) selectionScreen.style.display = 'none';
@@ -250,7 +276,13 @@ export class XRManager {
             if (sceneSelector) sceneSelector.value = sceneKey;
 
             try {
-                await this.handleSceneChange(sceneKey);
+                const item = findExhibit(sceneKey);
+                await this.portalSystem.load(this.SCENES[sceneKey], item?.kind);
+                this.currentKey = sceneKey;
+                if (!this.renderer.xr.isPresenting) this.showPreview();
+                const address = new URL(window.location.href);
+                address.searchParams.set('scene', sceneKey);
+                history.replaceState(null, '', address);
                 if (loadingScreen) loadingScreen.style.display = 'none';
                 if (arUi) arUi.style.display = 'block';
             } catch (err) {
@@ -261,13 +293,16 @@ export class XRManager {
                 }
                 if (loadingScreen) {
                     loadingScreen.onclick = () => {
+                        const session = this.renderer.xr.getSession();
+                        if (session) void session.end().then(back);
+                        else back();
                         loadingScreen.style.display = 'none';
-                        if (selectionScreen) selectionScreen.style.display = 'flex';
                         loadingScreen.onclick = null;
                     };
-                } else if (selectionScreen) {
-                    selectionScreen.style.display = 'flex';
                 }
+            } finally {
+                loading = false;
+                sceneSelector.disabled = false;
             }
         };
 
@@ -286,47 +321,16 @@ export class XRManager {
                 await handlePickScene(sceneKey);
             });
         });
+        const key = new URLSearchParams(location.search).get('scene');
+        if (key) void handlePickScene(key);
     }
 
-    private setupUI() {
-        const selector = document.getElementById('scene-selector') as HTMLSelectElement;
-        if (selector) {
-            selector.addEventListener('change', async (e) => {
-                const value = (e.target as HTMLSelectElement).value;
-                const loadingScreen = document.getElementById('loading-screen');
-                const loadingText = loadingScreen?.querySelector('.loading-text') as HTMLElement | null;
-                if (loadingScreen) loadingScreen.style.display = 'flex';
-                if (loadingText) loadingText.textContent = '平行宇宙正在加载中...';
-                try {
-                    await this.handleSceneChange(value);
-                    if (loadingScreen) loadingScreen.style.display = 'none';
-                } catch (err) {
-                    console.error('[XRManager] Scene switch failed:', err);
-                    if (loadingText) {
-                        const msg = err instanceof Error ? err.message : String(err);
-                        loadingText.textContent = `切换失败：${msg}\n点击关闭`;
-                    }
-                    if (loadingScreen) {
-                        loadingScreen.onclick = () => {
-                            loadingScreen.style.display = 'none';
-                            loadingScreen.onclick = null;
-                        };
-                    }
-                }
-            });
-        }
-    }
-
-    private async handleSceneChange(sceneKey: string) {
-        console.log(`[XRManager] Switching to scene: ${sceneKey}`);
-        
-        // @ts-ignore
-        const url = this.SCENES[sceneKey];
-        if (url) {
-            await this.portalSystem.loadSplat(url);
-        } else {
-            console.warn(`[XRManager] Unknown scene key: ${sceneKey}`);
-        }
+    private showPreview() {
+        const kind = findExhibit(this.currentKey)?.kind;
+        document.body.classList.toggle('preview', !!kind);
+        this.scene.background = kind ? new THREE.Color(0x17181c) : null;
+        this.preview.show(kind);
+        this.portalSystem.setPreview(!!kind);
     }
 
     private onSelect() {
@@ -350,6 +354,7 @@ export class XRManager {
         this.camera.aspect = window.innerWidth / window.innerHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.preview.resize();
     }
 
     public start() {
@@ -400,7 +405,8 @@ export class XRManager {
                             const matrix = new THREE.Matrix4().fromArray(pose.transform.matrix);
                             position.setFromMatrixPosition(matrix);
                             
-                            this.portalSystem.place(position, this.camera);
+                            const eye = this.renderer.xr.getCamera().cameras[0] ?? this.camera;
+                            this.portalSystem.place(position, eye);
                         }
                     }
                 }

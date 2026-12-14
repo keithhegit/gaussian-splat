@@ -7,8 +7,8 @@ from playwright.sync_api import sync_playwright
 CASES = {
     "window-room": ("/ar/spz/window-room.spz", 1379445),
     "window-room-glb": ("/ar/glb/window-room/world.glb", None),
-    "suturwraith": ("/ar/spz/suturwraith.spz", 62911),
-    "suturwraith-ply": ("/ar/ply/suturwraith_splat.ply", 76887),
+    "suturwraith": ("/ar/spz/suturwraith-full.spz", 31956),
+    "suturwraith-ply": ("/ar/ply/suturwraith_splat_full.ply", 39919),
 }
 
 

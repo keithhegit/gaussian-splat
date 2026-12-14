@@ -36,6 +36,7 @@ declare module '@mkkellogg/gaussian-splats-3d' {
     export const SceneRevealMode: { Default: number; Instant: number };
     export class DropInViewer extends THREE.Group {
         constructor(options?: any);
+        readonly viewer: { runSplatSort(force: boolean, forceSortAll: boolean): Promise<boolean> };
         addSplatScene(path: string, options?: any): Promise<void>;
         getSplatScene(index: number): any;
         splatMesh: (THREE.Mesh & { getSplatCount(): number; computeBoundingBox(applySceneTransforms: boolean): THREE.Box3 }) | null;

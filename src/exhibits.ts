@@ -3,7 +3,7 @@ const base = 'https://glb.keithhe.com/ar';
 
 export const exhibits = [
     {
-        key: 'window-room', kind: 'room', title: '窗边客厅', tag: 'Interior',
+        key: 'window-room', kind: 'room', title: '窗边客厅', tag: 'Interior', cover: 'window-room',
         description: '切换窗边和钢琴视角，对照扫描与网格。',
         variants: [
             { key: 'window-room', label: 'SPZ', url: base + '/spz/window-room.spz' },
@@ -11,11 +11,11 @@ export const exhibits = [
         ],
     },
     {
-        key: 'suturwraith', kind: 'portrait', title: 'Suturwraith', tag: 'Portrait',
+        key: 'suturwraith', kind: 'portrait', title: 'Suturwraith', tag: 'Portrait', cover: 'suturwraith-full',
         description: '拖动旋转，或在 AR 中放置人像。',
         variants: [
-            { key: 'suturwraith', label: 'SPZ', url: base + '/spz/suturwraith.spz' },
-            { key: 'suturwraith-ply', label: 'PLY', url: base + '/ply/suturwraith_splat.ply' },
+            { key: 'suturwraith', label: 'SPZ', url: base + '/spz/suturwraith-full.spz' },
+            { key: 'suturwraith-ply', label: 'PLY', url: base + '/ply/suturwraith_splat_full.ply' },
         ],
     },
 ] as const;
@@ -34,7 +34,7 @@ export function addExhibits() {
         const card = document.createElement('div');
         card.className = 'scene-card';
         card.dataset.scene = exhibit.key;
-        card.style.setProperty('--scene-bg', 'url("' + base + '/spz/pic/' + exhibit.key + '.png")');
+        card.style.setProperty('--scene-bg', 'url("' + base + '/spz/pic/' + exhibit.cover + '.png")');
         card.innerHTML = '<div class="scene-card__content">' +
             '<div class="scene-card__tags"><span class="tag">WebXR</span><span class="tag"></span></div>' +
             '<div class="scene-card__title"></div><div class="scene-card__desc"></div>' +

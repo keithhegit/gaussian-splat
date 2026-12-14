@@ -302,11 +302,11 @@ export class PortalSystem {
                     halfPrecisionCovariancesOnGPU: kind === 'room',
                 });
                 this.viewer = viewer;
-                // Brush PLY: -Y up, metres and centre matched to the SPZ export.
-                const transform = url.endsWith('.ply') ? {
-                    rotation: [-.99992884, 0, 0, .01192936],
-                    scale: [.24, .24, .24],
-                    position: [-.0132, -.0144, 2.4672],
+                // Full-body Brush capture: match the SPZ orientation, centre and 1.72 m height.
+                const transform = url.endsWith('/suturwraith_splat_full.ply') ? {
+                    rotation: [.994516659, -.000229411, .104528267, .00322562],
+                    scale: [1 / 3, 1 / 3, 1 / 3],
+                    position: [-.716437057, .023333333, 3.330490229],
                 } : {};
                 await viewer.addSplatScene(url, { showLoadingUI: false, ...transform });
                 const splats = viewer.splatMesh;
@@ -315,6 +315,15 @@ export class PortalSystem {
                 if (kind) this.clipScan(splats.material as THREE.ShaderMaterial, kind);
                 splats.frustumCulled = false;
                 splats.renderOrder = 1;
+                if (kind === 'portrait' && !this.preview && this.group.visible) {
+                    // On XR format switches the eye can stay near the local origin.
+                    // 0.4.7 skips the first sort there until the phone moves 1 m.
+                    const afterRender = splats.onAfterRender;
+                    splats.onAfterRender = () => {
+                        splats.onAfterRender = afterRender;
+                        void viewer.viewer.runSplatSort(true, true);
+                    };
+                }
                 this.group.add(viewer);
                 if (!kind) this.applyDeferredFit(viewer, splats);
             }
@@ -335,11 +344,13 @@ export class PortalSystem {
         const marker = 'mat3 J;';
         if (!material.vertexShader.includes(marker)) throw new Error('不兼容的高斯着色器');
         material.uniforms.roomCut = this.roomCut;
-        // Brush training includes distant background splats and diffuse blobs
-        // over the face. Keep the original PLY intact; reject them only at draw time.
+        // The orbit was filmed against #2a2a2a. Discard the residual neutral
+        // backdrop (especially below the toes), not the dark red hair.
         const reject = kind === 'room'
             ? 'splatCenter.z > roomCut'
-            : 'any(greaterThan(abs(splatCenter), vec3(.792, .924, .504))) || Vrk[0][0] + Vrk[1][1] + Vrk[2][2] > .0064';
+            : `any(greaterThan(abs(splatCenter), vec3(.792, .924, .504))) ||
+               Vrk[0][0] + Vrk[1][1] + Vrk[2][2] > .0064 ||
+               distance(uintToRGBAVec(sampledCenterColor.r).rgb, vec3(42.0/255.0)) < .065`;
         material.vertexShader = 'uniform float roomCut;\n' + material.vertexShader.replace(marker, `
             if (${reject}) {
                 gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
